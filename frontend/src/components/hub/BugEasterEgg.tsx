@@ -1,5 +1,105 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FocusEvent } from 'react';
+import {
+  emitBugEvent,
+  subscribeBugEvents,
+  type BugEvent,
+  type BugEventKind,
+} from './bugBus';
 import { BUG_EASTER_EGG_STATES, type BugStateItem } from './data';
+import './hub-stage.css';
+
+type RealBugKind = Exclude<BugEventKind, 'manual'>;
+
+interface BugOverride {
+  mood: BugStateItem['mood'];
+  code: string;
+  title: string;
+  quote: string;
+  sourceLabel: string;
+}
+
+interface ActiveBugView {
+  mood: BugStateItem['mood'];
+  code: string;
+  title: string;
+  quote: string;
+  detail?: string;
+  sourceLabel: string;
+  autoDismissMs: number | null;
+  triggerId: number;
+}
+
+const REAL_EVENT_AUTO_DISMISS_MS = 6000;
+const ONLINE_RECOVERY_DISMISS_MS = 3500;
+const THROTTLE_WINDOW_MS = 3000;
+const MAX_DETAIL_LEN = 120;
+
+const BUG_KIND_OVERRIDES: Record<RealBugKind, BugOverride> = {
+  'api-error': {
+    mood: 'bsod',
+    code: 'ERR_API_FAULT',
+    title: '接口信号异常',
+    quote: '「后端接口刚刚打了个盹，稍等片刻再重试看看。」',
+    sourceLabel: '接口异常',
+  },
+  'not-found': {
+    mood: 'dizzy',
+    code: 'ERR_404_LOST',
+    title: '目标坐标迷路了',
+    quote: '「这片星域里没找到对应资源，可能已经迁往新维度。」',
+    sourceLabel: '资源缺失',
+  },
+  offline: {
+    mood: 'sweat',
+    code: 'ERR_NET_OFFLINE',
+    title: '网络连接已断开',
+    quote: '「与外界的通信链路暂时中断，已切入离线待机状态。」',
+    sourceLabel: '网络离线',
+  },
+  'music-error': {
+    mood: 'dizzy',
+    code: 'ERR_AUDIO_STREAM',
+    title: '音轨解码受阻',
+    quote: '「播放器的旋律流突然卡壳了，切一首或检查音频源吧。」',
+    sourceLabel: '音频异常',
+  },
+  'komari-offline': {
+    mood: 'sweat',
+    code: 'ERR_KOMARI_DOWN',
+    title: 'Komari 探针失联',
+    quote: '「探针节点暂时没有回音，正在按退避策略尝试重连……」',
+    sourceLabel: 'Komari 探针',
+  },
+  build: {
+    mood: 'bsod',
+    code: 'ERR_RUNTIME_BUILD',
+    title: '运行态异常捕获',
+    quote: '「捕获到一条未预期异常，特性回路正在紧急自检中。」',
+    sourceLabel: '运行态',
+  },
+};
+
+const ONLINE_RECOVERY_STATE: BugOverride = {
+  mood: 'feature',
+  code: 'NET_RECOVERED',
+  title: '连接已恢复',
+  quote: '「网络链路已重新接通，各项信号恢复正常传输！」',
+  sourceLabel: '网络恢复',
+};
+
+function truncateDetail(detail?: string): string | undefined {
+  if (!detail) {
+    return undefined;
+  }
+  const normalized = detail.replace(/\s+/g, ' ').trim();
+  if (!normalized) {
+    return undefined;
+  }
+  if (normalized.length <= MAX_DETAIL_LEN) {
+    return normalized;
+  }
+  return `${normalized.slice(0, MAX_DETAIL_LEN - 1)}…`;
+}
 
 function BugFaceSvg({ mood }: { mood: BugStateItem['mood'] }) {
   return (
@@ -84,57 +184,233 @@ function BugFaceSvg({ mood }: { mood: BugStateItem['mood'] }) {
   );
 }
 
+const INITIAL_STATE = BUG_EASTER_EGG_STATES[0];
+
 export function BugEasterEgg() {
   const [open, setOpen] = useState<boolean>(false);
-  const [stateIndex, setStateIndex] = useState<number>(0);
   const [glitching, setGlitching] = useState<boolean>(false);
   const [triggerCount, setTriggerCount] = useState<number>(0);
-  const timerRef = useRef<number | null>(null);
+  const [panelPaused, setPanelPaused] = useState<boolean>(false);
+  const [activeView, setActiveView] = useState<ActiveBugView>(() => ({
+    mood: INITIAL_STATE.mood,
+    code: INITIAL_STATE.code,
+    title: INITIAL_STATE.title,
+    quote: INITIAL_STATE.quote,
+    sourceLabel: '手动演示',
+    autoDismissMs: null,
+    triggerId: 0,
+  }));
 
+  const manualIndexRef = useRef<number>(0);
+  const triggerIdRef = useRef<number>(0);
+  const glitchTimerRef = useRef<number | null>(null);
+  const glitchRafRef = useRef<number | null>(null);
+  const lastKindTriggerRef = useRef<Partial<Record<BugEventKind, number>>>({});
+  const hoveringRef = useRef<boolean>(false);
+  const focusedRef = useRef<boolean>(false);
+
+  const playGlitch = useCallback(() => {
+    setGlitching(false);
+    if (glitchRafRef.current !== null) {
+      window.cancelAnimationFrame(glitchRafRef.current);
+    }
+    glitchRafRef.current = window.requestAnimationFrame(() => {
+      glitchRafRef.current = null;
+      setGlitching(true);
+    });
+
+    if (glitchTimerRef.current !== null) {
+      window.clearTimeout(glitchTimerRef.current);
+    }
+    glitchTimerRef.current = window.setTimeout(() => {
+      glitchTimerRef.current = null;
+      setGlitching(false);
+    }, 680);
+  }, []);
+
+  const presentView = useCallback(
+    (view: Omit<ActiveBugView, 'triggerId'>, countTrigger: boolean) => {
+      triggerIdRef.current += 1;
+      setActiveView({
+        ...view,
+        triggerId: triggerIdRef.current,
+      });
+      setOpen(true);
+      if (countTrigger) {
+        setTriggerCount((c) => c + 1);
+      }
+      playGlitch();
+    },
+    [playGlitch],
+  );
+
+  // 清理故障抖动定时器
   useEffect(() => {
     return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
+      if (glitchTimerRef.current !== null) {
+        window.clearTimeout(glitchTimerRef.current);
+      }
+      if (glitchRafRef.current !== null) {
+        window.cancelAnimationFrame(glitchRafRef.current);
       }
     };
   }, []);
 
-  const triggerBug = () => {
-    setOpen(true);
-    setTriggerCount((c) => c + 1);
-
-    setStateIndex((prev) => {
-      if (BUG_EASTER_EGG_STATES.length <= 1) {
-        return 0;
-      }
-      let next = Math.floor(Math.random() * BUG_EASTER_EGG_STATES.length);
-      if (next === prev) {
-        next = (prev + 1) % BUG_EASTER_EGG_STATES.length;
-      }
-      return next;
-    });
-
-    setGlitching(false);
-    window.requestAnimationFrame(() => {
-      setGlitching(true);
-    });
-
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
+  // 面板关闭时重置 hover/focus 暂停标记
+  useEffect(() => {
+    if (!open) {
+      hoveringRef.current = false;
+      focusedRef.current = false;
+      setPanelPaused(false);
     }
-    timerRef.current = window.setTimeout(() => {
-      setGlitching(false);
-    }, 680);
-  };
+  }, [open]);
 
-  const current = BUG_EASTER_EGG_STATES[stateIndex];
+  // 真实事件自动关闭计时器（鼠标悬停或键盘聚焦面板时暂停）
+  useEffect(() => {
+    if (!open || activeView.autoDismissMs === null || panelPaused) {
+      return undefined;
+    }
+
+    const timer = window.setTimeout(() => {
+      setOpen(false);
+    }, activeView.autoDismissMs);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [open, activeView.autoDismissMs, activeView.triggerId, panelPaused]);
+
+  // 订阅全局 bugBus 事件
+  useEffect(() => {
+    const handleEvent = (event: BugEvent) => {
+      if (event.kind === 'manual') {
+        if (BUG_EASTER_EGG_STATES.length > 1) {
+          let next = Math.floor(Math.random() * BUG_EASTER_EGG_STATES.length);
+          if (next === manualIndexRef.current) {
+            next = (manualIndexRef.current + 1) % BUG_EASTER_EGG_STATES.length;
+          }
+          manualIndexRef.current = next;
+        } else {
+          manualIndexRef.current = 0;
+        }
+
+        const picked = BUG_EASTER_EGG_STATES[manualIndexRef.current] ?? INITIAL_STATE;
+        const detail = truncateDetail(event.detail);
+        presentView(
+          {
+            mood: picked.mood,
+            code: picked.code,
+            title: picked.title,
+            quote: picked.quote,
+            ...(detail ? { detail } : {}),
+            sourceLabel: '手动演示',
+            autoDismissMs: null,
+          },
+          true,
+        );
+        return;
+      }
+
+      // 同类真实事件在 3s 窗口内节流合并，避免轮询或连续报错刷屏
+      const now = event.at || Date.now();
+      const lastAt = lastKindTriggerRef.current[event.kind];
+      if (lastAt !== undefined && now - lastAt < THROTTLE_WINDOW_MS) {
+        return;
+      }
+      lastKindTriggerRef.current[event.kind] = now;
+
+      const mapped = BUG_KIND_OVERRIDES[event.kind];
+      const detail = truncateDetail(event.detail);
+      presentView(
+        {
+          mood: mapped.mood,
+          code: mapped.code,
+          title: mapped.title,
+          quote: mapped.quote,
+          ...(detail ? { detail } : {}),
+          sourceLabel: mapped.sourceLabel,
+          autoDismissMs: REAL_EVENT_AUTO_DISMISS_MS,
+        },
+        true,
+      );
+    };
+
+    return subscribeBugEvents(handleEvent);
+  }, [presentView]);
+
+  // 监听浏览器 online / offline 状态变化
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return undefined;
+    }
+
+    const handleOffline = () => {
+      emitBugEvent('offline', '浏览器检测到网络连接已断开');
+    };
+
+    const handleOnline = () => {
+      presentView(
+        {
+          mood: ONLINE_RECOVERY_STATE.mood,
+          code: ONLINE_RECOVERY_STATE.code,
+          title: ONLINE_RECOVERY_STATE.title,
+          quote: ONLINE_RECOVERY_STATE.quote,
+          sourceLabel: ONLINE_RECOVERY_STATE.sourceLabel,
+          autoDismissMs: ONLINE_RECOVERY_DISMISS_MS,
+        },
+        false,
+      );
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [presentView]);
+
+  const triggerManualBug = useCallback(() => {
+    emitBugEvent('manual');
+  }, []);
+
+  const syncPaused = useCallback(() => {
+    setPanelPaused(hoveringRef.current || focusedRef.current);
+  }, []);
+
+  const handlePanelMouseEnter = useCallback(() => {
+    hoveringRef.current = true;
+    syncPaused();
+  }, [syncPaused]);
+
+  const handlePanelMouseLeave = useCallback(() => {
+    hoveringRef.current = false;
+    syncPaused();
+  }, [syncPaused]);
+
+  const handlePanelFocus = useCallback(() => {
+    focusedRef.current = true;
+    syncPaused();
+  }, [syncPaused]);
+
+  const handlePanelBlur = useCallback(
+    (event: FocusEvent<HTMLDivElement>) => {
+      const nextTarget = event.relatedTarget;
+      if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+        focusedRef.current = false;
+        syncPaused();
+      }
+    },
+    [syncPaused],
+  );
 
   return (
     <div className="hub-bug-root">
       <button
         type="button"
         className={`hub-bug-trigger ${glitching ? 'hub-glitch-active' : ''}`}
-        onClick={triggerBug}
+        onClick={triggerManualBug}
         data-text="遇到Bug了？"
         aria-expanded={open}
       >
@@ -149,10 +425,14 @@ export function BugEasterEgg() {
           className={`hub-bug-panel hub-card ${glitching ? 'hub-glitch-active' : ''}`}
           role="dialog"
           aria-label="Bug 彩蛋状态"
+          onMouseEnter={handlePanelMouseEnter}
+          onMouseLeave={handlePanelMouseLeave}
+          onFocus={handlePanelFocus}
+          onBlur={handlePanelBlur}
         >
           <div className="hub-bug-panel-head">
-            <span className="hub-bug-code" data-text={current.code}>
-              {current.code}
+            <span className="hub-bug-code" data-text={activeView.code}>
+              {activeView.code}
             </span>
             <button
               type="button"
@@ -167,27 +447,35 @@ export function BugEasterEgg() {
           <div className="hub-bug-body">
             <div className="hub-bug-avatar-wrap">
               <div className="hub-bug-avatar-layer hub-bug-avatar-layer--r" aria-hidden="true">
-                <BugFaceSvg mood={current.mood} />
+                <BugFaceSvg mood={activeView.mood} />
               </div>
               <div className="hub-bug-avatar-layer hub-bug-avatar-layer--b" aria-hidden="true">
-                <BugFaceSvg mood={current.mood} />
+                <BugFaceSvg mood={activeView.mood} />
               </div>
               <div className="hub-bug-avatar-layer hub-bug-avatar-layer--main">
-                <BugFaceSvg mood={current.mood} />
+                <BugFaceSvg mood={activeView.mood} />
               </div>
             </div>
 
             <div className="hub-bug-copy">
-              <div className="hub-bug-title" data-text={current.title}>
-                {current.title}
+              <div className="hub-bug-title" data-text={activeView.title}>
+                {activeView.title}
               </div>
-              <p className="hub-bug-quote">{current.quote}</p>
+              <p className="hub-bug-quote">{activeView.quote}</p>
+              {activeView.detail && (
+                <p className="hub-bug-detail" title={activeView.detail}>
+                  {activeView.detail}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="hub-bug-footer">
-            <span className="hub-bug-counter">触发次数 #{triggerCount}</span>
-            <button type="button" className="hub-bug-reroll" onClick={triggerBug}>
+            <span className="hub-bug-counter">
+              触发次数 #{triggerCount}
+              <span className="hub-bug-source"> · {activeView.sourceLabel}</span>
+            </span>
+            <button type="button" className="hub-bug-reroll" onClick={triggerManualBug}>
               再抖一次
             </button>
           </div>

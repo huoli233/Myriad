@@ -1,113 +1,239 @@
-import { type MouseEvent, useEffect, useMemo, useState } from 'react';
-import { NETEASE_PLAYLIST, type TrackItem } from './data';
+import { type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useMusicPlayer } from '../../hooks/useMusicPlayer';
+import { emitBugEvent } from './bugBus';
+import './hub-data.css';
 
 export interface MusicDockProps {
-  tracks?: TrackItem[];
+  onLyricChange?: (line: string) => void;
 }
 
+const MUSIC_ERROR_MESSAGES: Record<string, string> = {
+  playlistEmpty: '歌单是空的，或这个 ID 没有可用歌曲。',
+  playFailed: '播放失败，请检查网络连接或歌曲是否可用',
+  vipPlayFailed: 'VIP 歌曲无法播放（需会员或暂无试听）',
+  loadPlaylistFailed: '加载歌单失败',
+  loadSongFailed: '歌曲没能加载。',
+  playlistRateLimited: '音乐源限流了，稍后再试或换 QQ 音乐。',
+  playlistBlocked: '这个歌单因版权或地区限制无法播放，可换 QQ 音乐试试。',
+  sourceDenied: 'QQ 音乐拒绝了匿名取链（需要登录或被风控），可以换网易云试试。',
+  songUnavailable: '这首歌在音乐源没有可播放的授权（版权、VIP 或地区限制）。',
+  sourceUnreachable: '音乐源暂时连不上，请稍后再试。',
+};
+
 function formatTime(totalSeconds: number): string {
-  const clamped = Math.max(0, Math.floor(totalSeconds));
+  if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) {
+    return '00:00';
+  }
+  const clamped = Math.floor(totalSeconds);
   const mins = Math.floor(clamped / 60);
   const secs = clamped % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export function MusicDock({ tracks = NETEASE_PLAYLIST }: MusicDockProps) {
-  const safeTracks = tracks.length > 0 ? tracks : NETEASE_PLAYLIST;
-  const [trackIndex, setTrackIndex] = useState<number>(0);
-  const [isPlaying, setIsPlaying] = useState<boolean>(true);
-  const [elapsedSec, setElapsedSec] = useState<number>(28);
+function resolveMusicErrorText(errorKey: string, errorDetail: string): string {
+  if (!errorKey) {
+    return '';
+  }
+  const base = MUSIC_ERROR_MESSAGES[errorKey] ?? errorKey;
+  const detail = errorDetail.trim();
+  if (!detail || detail === base) {
+    return base;
+  }
+  return `${base} · ${detail}`;
+}
 
-  const currentTrack = safeTracks[trackIndex % safeTracks.length];
+function getCoverFallbackLabel(songName: string | undefined): string {
+  const trimmed = songName?.trim();
+  if (!trimmed) {
+    return '♪';
+  }
+  const firstChar = Array.from(trimmed)[0];
+  return firstChar ? firstChar.toUpperCase() : '♪';
+}
 
+export function MusicDock({ onLyricChange }: MusicDockProps) {
+  const {
+    playlist,
+    currentSong,
+    isPlaying,
+    isAudioLoading,
+    currentTime,
+    audioDuration,
+    lyrics,
+    currentLyricIndex,
+    musicEnabled,
+    musicErrorKey,
+    musicErrorDetail,
+    togglePlay,
+    playNext,
+    playPrevious,
+    handleSeek,
+    loadMusicConfig,
+    setProgressUiVisible,
+  } = useMusicPlayer();
+
+  const [failedCoverSrc, setFailedCoverSrc] = useState<string>('');
+  const onLyricChangeRef = useRef(onLyricChange);
+  onLyricChangeRef.current = onLyricChange;
+  const lastNotifiedLyricRef = useRef<string>('');
+  const configLoadedRef = useRef(false);
+
+  // useMusicPlayer 需要由挂载方触发一次配置与歌单加载（内部已做去重）
   useEffect(() => {
-    if (!isPlaying) {
-      return undefined;
+    if (configLoadedRef.current) {
+      return;
     }
+    configLoadedRef.current = true;
+    void loadMusicConfig();
+  }, [loadMusicConfig]);
 
-    const timer = window.setInterval(() => {
-      setElapsedSec((prev) => prev + 1);
-    }, 1000);
-
+  // 告知 useMusicPlayer 进度条当前可见，使 timeupdate 持续同步 currentTime
+  useEffect(() => {
+    setProgressUiVisible(true);
     return () => {
-      window.clearInterval(timer);
+      setProgressUiVisible(false);
     };
-  }, [isPlaying]);
+  }, [setProgressUiVisible]);
 
-  useEffect(() => {
-    if (elapsedSec >= currentTrack.durationSec) {
-      setTrackIndex((idx) => (idx + 1) % safeTracks.length);
-      setElapsedSec(0);
+  const effectiveDuration = useMemo(() => {
+    if (audioDuration > 0 && Number.isFinite(audioDuration)) {
+      return audioDuration;
     }
-  }, [currentTrack.durationSec, elapsedSec, safeTracks.length]);
+    if (currentSong && currentSong.duration > 0 && Number.isFinite(currentSong.duration)) {
+      return currentSong.duration;
+    }
+    return 0;
+  }, [audioDuration, currentSong]);
 
   const progressPct = useMemo(() => {
-    if (currentTrack.durationSec <= 0) {
+    if (effectiveDuration <= 0) {
       return 0;
     }
-    return Math.min(100, (elapsedSec / currentTrack.durationSec) * 100);
-  }, [currentTrack.durationSec, elapsedSec]);
+    return Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100));
+  }, [currentTime, effectiveDuration]);
 
-  const activeLyricIndex = useMemo(() => {
-    const count = currentTrack.lyrics.length;
-    if (count === 0) {
-      return 0;
+  const currentLyricText = useMemo(() => {
+    if (currentLyricIndex < 0 || currentLyricIndex >= lyrics.length) {
+      return '';
     }
-    const idx = Math.floor((elapsedSec / Math.max(1, currentTrack.durationSec)) * count);
-    return Math.min(count - 1, Math.max(0, idx));
-  }, [currentTrack.durationSec, currentTrack.lyrics.length, elapsedSec]);
+    return lyrics[currentLyricIndex]?.text?.trim() ?? '';
+  }, [currentLyricIndex, lyrics]);
 
-  const prevLyric = activeLyricIndex > 0 ? currentTrack.lyrics[activeLyricIndex - 1] : '';
-  const activeLyric = currentTrack.lyrics[activeLyricIndex] ?? '';
+  // 当当前歌词行变化时通知父级（舞台字幕条）；切到无歌词曲目时通知空字符串以便父级回退默认字幕。
+  useEffect(() => {
+    if (currentLyricText === lastNotifiedLyricRef.current) {
+      return;
+    }
+    lastNotifiedLyricRef.current = currentLyricText;
+    onLyricChangeRef.current?.(currentLyricText);
+  }, [currentLyricText]);
+
+  // 播放错误同步到 bugBus，触发彩蛋状态图（music-error）
+  const lastMusicErrorRef = useRef('');
+  useEffect(() => {
+    if (!musicErrorKey || musicErrorKey === lastMusicErrorRef.current) {
+      return;
+    }
+    lastMusicErrorRef.current = musicErrorKey;
+    emitBugEvent('music-error', resolveMusicErrorText(musicErrorKey, musicErrorDetail));
+  }, [musicErrorDetail, musicErrorKey]);
+
+  const isDisabled = !musicEnabled;
+  const isEmptyPlaylist = musicEnabled && playlist.length === 0 && !currentSong;
+  const canControl = musicEnabled && Boolean(currentSong);
+  const canSwitchTrack = canControl && playlist.length > 1;
+
+  const hasCover = Boolean(currentSong?.cover && currentSong.cover !== failedCoverSrc);
+  const coverLabel = getCoverFallbackLabel(currentSong?.name);
+  const errorText = resolveMusicErrorText(musicErrorKey, musicErrorDetail);
+
+  const safeLyricIndex =
+    lyrics.length > 0
+      ? Math.min(lyrics.length - 1, Math.max(0, currentLyricIndex))
+      : -1;
+  const prevLyric = safeLyricIndex > 0 ? (lyrics[safeLyricIndex - 1]?.text ?? '') : '';
+  const activeLyric = safeLyricIndex >= 0 ? (lyrics[safeLyricIndex]?.text ?? '') : '';
   const nextLyric =
-    activeLyricIndex + 1 < currentTrack.lyrics.length
-      ? currentTrack.lyrics[activeLyricIndex + 1]
-      : currentTrack.lyrics[0] ?? '';
+    safeLyricIndex >= 0 && safeLyricIndex + 1 < lyrics.length
+      ? (lyrics[safeLyricIndex + 1]?.text ?? '')
+      : '';
 
-  const handlePrev = () => {
-    setTrackIndex((idx) => (idx - 1 + safeTracks.length) % safeTracks.length);
-    setElapsedSec(0);
-    setIsPlaying(true);
-  };
-
-  const handleNext = () => {
-    setTrackIndex((idx) => (idx + 1) % safeTracks.length);
-    setElapsedSec(0);
-    setIsPlaying(true);
-  };
+  const artistSubtitle = currentSong
+    ? [currentSong.artist, currentSong.album].filter(Boolean).join(' · ') || '未知艺术家'
+    : isDisabled
+      ? '播放器未启用'
+      : '等待加载歌单';
 
   const handleTogglePlay = () => {
-    setIsPlaying((prev) => !prev);
+    if (!canControl) {
+      return;
+    }
+    void togglePlay().catch(() => {
+      // 错误已由 useMusicPlayer 的 musicErrorKey 呈现
+    });
   };
 
-  const handleSeek = (event: MouseEvent<HTMLButtonElement>) => {
+  const handleProgressClick = (event: MouseEvent<HTMLButtonElement>) => {
+    if (!canControl || effectiveDuration <= 0) {
+      return;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) {
       return;
     }
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-    setElapsedSec(Math.floor(ratio * currentTrack.durationSec));
+    handleSeek(ratio * effectiveDuration);
   };
+
+  const playButtonLabel = isAudioLoading
+    ? '音频加载中'
+    : isPlaying
+      ? '暂停播放'
+      : '开始播放';
 
   return (
     <aside className="hub-music-dock" aria-label="底坞音乐播放器">
+      {errorText && (
+        <div className="hub-music-error" role="status" aria-live="polite">
+          <span className="hub-music-error-badge">AUDIO</span>
+          <span>{errorText}</span>
+        </div>
+      )}
+
       <div className="hub-music-inner">
         <div className="hub-music-meta">
           <div
-            className={`hub-music-disc ${isPlaying ? 'hub-music-disc--playing' : ''}`}
-            style={{
-              backgroundImage: `linear-gradient(135deg, ${currentTrack.accentFrom}, ${currentTrack.accentTo})`,
-            }}
+            className={`hub-music-disc ${isPlaying ? 'hub-music-disc--playing' : ''} ${
+              hasCover ? 'hub-music-disc--has-cover' : ''
+            }`}
+            style={
+              hasCover
+                ? undefined
+                : {
+                    backgroundImage: 'linear-gradient(135deg, #ff7ac8, #5ac8fa)',
+                  }
+            }
             aria-hidden="true"
           >
+            {hasCover && currentSong?.cover ? (
+              <img
+                className="hub-music-cover-img"
+                src={currentSong.cover}
+                alt=""
+                onError={() => setFailedCoverSrc(currentSong.cover)}
+              />
+            ) : (
+              <span className="hub-music-disc-label">{coverLabel}</span>
+            )}
             <span className="hub-music-disc-ring" />
-            <span className="hub-music-disc-label">{currentTrack.coverLabel}</span>
             <span className="hub-music-disc-core" />
           </div>
 
           <div className="hub-music-info">
             <div className="hub-music-title-row">
-              <span className="hub-music-title">{currentTrack.title}</span>
+              <span className="hub-music-title">
+                {currentSong?.name || (isDisabled ? '音乐播放器未启用' : '未配置歌单')}
+              </span>
               <div
                 className={`hub-eq ${isPlaying ? 'hub-eq--playing' : ''}`}
                 aria-hidden="true"
@@ -118,18 +244,44 @@ export function MusicDock({ tracks = NETEASE_PLAYLIST }: MusicDockProps) {
                 <span className="hub-eq-bar" />
               </div>
             </div>
-            <div className="hub-music-artist">
-              {currentTrack.artist} · {currentTrack.album}
-            </div>
+            <div className="hub-music-artist">{artistSubtitle}</div>
           </div>
         </div>
 
         <div className="hub-music-lyrics" aria-live="polite">
-          {prevLyric && <span className="hub-music-lyric-side">{prevLyric}</span>}
-          <span className="hub-music-lyric-active" key={`${currentTrack.id}-${activeLyricIndex}`}>
-            {activeLyric}
-          </span>
-          {nextLyric && <span className="hub-music-lyric-side">{nextLyric}</span>}
+          {isDisabled ? (
+            <div className="hub-music-status">
+              <span>音乐播放器未启用 ·</span>
+              <a href="/config" className="hub-music-status-link">
+                去站点配置开启
+              </a>
+            </div>
+          ) : isEmptyPlaylist ? (
+            <div className="hub-music-status">
+              <span>未配置歌单 ·</span>
+              <a href="/config" className="hub-music-status-link">
+                去站点配置设置歌单
+              </a>
+            </div>
+          ) : lyrics.length > 0 ? (
+            <>
+              {prevLyric && <span className="hub-music-lyric-side">{prevLyric}</span>}
+              <span
+                className="hub-music-lyric-active"
+                key={`${currentSong?.id ?? 'track'}-${safeLyricIndex}`}
+              >
+                {activeLyric}
+              </span>
+              {nextLyric && <span className="hub-music-lyric-side">{nextLyric}</span>}
+            </>
+          ) : (
+            <>
+              <span className="hub-music-lyric-active">暂无歌词</span>
+              {currentSong && (
+                <span className="hub-music-lyric-side">{artistSubtitle}</span>
+              )}
+            </>
+          )}
         </div>
 
         <div className="hub-music-controls-wrap">
@@ -137,7 +289,8 @@ export function MusicDock({ tracks = NETEASE_PLAYLIST }: MusicDockProps) {
             <button
               type="button"
               className="hub-music-btn"
-              onClick={handlePrev}
+              onClick={playPrevious}
+              disabled={!canSwitchTrack}
               aria-label="上一首"
               title="上一首"
             >
@@ -148,12 +301,32 @@ export function MusicDock({ tracks = NETEASE_PLAYLIST }: MusicDockProps) {
 
             <button
               type="button"
-              className="hub-music-btn hub-music-btn--primary"
+              className={`hub-music-btn hub-music-btn--primary ${
+                isAudioLoading ? 'hub-music-btn--loading' : ''
+              }`}
               onClick={handleTogglePlay}
-              aria-label={isPlaying ? '暂停播放' : '开始播放'}
-              title={isPlaying ? '暂停' : '播放'}
+              disabled={!canControl}
+              aria-label={playButtonLabel}
+              aria-busy={isAudioLoading || undefined}
+              title={playButtonLabel}
             >
-              {isPlaying ? (
+              {isAudioLoading ? (
+                <svg
+                  className="hub-music-spinner"
+                  viewBox="0 0 24 24"
+                  width="17"
+                  height="17"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    d="M12 4a8 8 0 0 1 8 8"
+                  />
+                </svg>
+              ) : isPlaying ? (
                 <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
                   <path fill="currentColor" d="M6 5h4v14H6V5zm8 0h4v14h-4V5z" />
                 </svg>
@@ -167,7 +340,8 @@ export function MusicDock({ tracks = NETEASE_PLAYLIST }: MusicDockProps) {
             <button
               type="button"
               className="hub-music-btn"
-              onClick={handleNext}
+              onClick={playNext}
+              disabled={!canSwitchTrack}
               aria-label="下一首"
               title="下一首"
             >
@@ -178,19 +352,20 @@ export function MusicDock({ tracks = NETEASE_PLAYLIST }: MusicDockProps) {
           </div>
 
           <div className="hub-music-progress-row">
-            <span className="hub-music-time">{formatTime(elapsedSec)}</span>
+            <span className="hub-music-time">{formatTime(currentTime)}</span>
             <button
               type="button"
               className="hub-music-progress"
-              onClick={handleSeek}
-              aria-label="调整模拟播放进度"
+              onClick={handleProgressClick}
+              disabled={!canControl || effectiveDuration <= 0}
+              aria-label="调整播放进度"
             >
               <span
                 className="hub-music-progress-bar"
                 style={{ width: `${progressPct}%` }}
               />
             </button>
-            <span className="hub-music-time">{formatTime(currentTrack.durationSec)}</span>
+            <span className="hub-music-time">{formatTime(effectiveDuration)}</span>
           </div>
         </div>
       </div>

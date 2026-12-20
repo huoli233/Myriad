@@ -1,0 +1,469 @@
+/* ==========================================================================
+   HUOLI HUB — Stage, Video Wallpaper, Komari States & BugBus Extensions
+   Theme: Deep Indigo (#0a0e27) + Pink (#ff7ac8) / Cyan (#5ac8fa) Glassmorphism
+   Note: Only defines newly added hub-* classes; never redefines hub.css rules.
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   Video Wallpaper Layer
+   -------------------------------------------------------------------------- */
+
+.hub-video-wallpaper {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background-color: #0a0e27;
+}
+
+.hub-video-wallpaper--fallback {
+  background:
+    radial-gradient(62% 52% at 18% 14%, rgba(255, 122, 200, 0.16), transparent 68%),
+    radial-gradient(58% 50% at 84% 20%, rgba(90, 200, 250, 0.16), transparent 68%),
+    radial-gradient(70% 56% at 50% 88%, rgba(124, 92, 255, 0.12), transparent 72%),
+    linear-gradient(160deg, #070a1c 0%, #0a0e27 52%, #10163a 100%);
+}
+
+.hub-video-wallpaper-media,
+.hub-video-wallpaper-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.hub-video-wallpaper-media {
+  opacity: 0.72;
+  filter: saturate(1.06) contrast(1.04);
+}
+
+.hub-video-wallpaper-poster {
+  opacity: 0.64;
+}
+
+.hub-video-wallpaper-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(55% 48% at 20% 12%, rgba(255, 122, 200, 0.14), transparent 70%),
+    radial-gradient(52% 46% at 82% 18%, rgba(90, 200, 250, 0.14), transparent 70%),
+    linear-gradient(180deg, rgba(10, 14, 39, 0.42) 0%, rgba(10, 14, 39, 0.62) 60%, rgba(7, 10, 28, 0.84) 100%);
+}
+
+/* --------------------------------------------------------------------------
+   Stage Figure (MeropeWidget Host)
+   -------------------------------------------------------------------------- */
+
+.hub-stage-figure {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hub-stage-figure:focus-visible .hub-stage-figure-viewport {
+  box-shadow:
+    0 0 0 2px rgba(90, 200, 250, 0.75),
+    0 18px 42px rgba(6, 9, 28, 0.56);
+}
+
+.hub-stage-figure-viewport {
+  position: relative;
+  width: 100%;
+  min-height: 300px;
+  aspect-ratio: 1 / 1;
+  max-height: 440px;
+  border-radius: 22px;
+  overflow: hidden;
+  background:
+    radial-gradient(75% 65% at 50% 25%, rgba(255, 122, 200, 0.14), transparent 72%),
+    radial-gradient(70% 60% at 50% 90%, rgba(90, 200, 250, 0.15), transparent 72%),
+    rgba(13, 18, 48, 0.54);
+  border: 1px solid rgba(154, 178, 255, 0.2);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 16px 38px rgba(5, 8, 24, 0.46);
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.25s ease;
+}
+
+.hub-stage-figure:hover .hub-stage-figure-viewport {
+  border-color: rgba(255, 122, 200, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 20px 44px rgba(5, 8, 24, 0.55),
+    0 0 28px rgba(90, 200, 250, 0.14);
+}
+
+.hub-stage-figure-viewport > * {
+  width: 100%;
+  height: 100%;
+}
+
+.hub-stage-figure-loading,
+.hub-stage-figure-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  min-height: 300px;
+  padding: 24px;
+  text-align: center;
+  color: rgba(226, 232, 255, 0.86);
+}
+
+.hub-stage-figure-skeleton-orb {
+  width: 92px;
+  height: 92px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 122, 200, 0.26), rgba(90, 200, 250, 0.26));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  animation: hub-stage-pulse 1.8s ease-in-out infinite;
+}
+
+.hub-stage-figure-skeleton-line {
+  width: 52%;
+  max-width: 180px;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(90, 200, 250, 0.14) 0%,
+    rgba(255, 122, 200, 0.34) 50%,
+    rgba(90, 200, 250, 0.14) 100%
+  );
+  background-size: 200% 100%;
+  animation: hub-stage-shimmer 1.6s linear infinite;
+}
+
+.hub-stage-figure-loading-text {
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  color: rgba(186, 198, 240, 0.78);
+}
+
+.hub-stage-figure-fallback-icon {
+  flex-shrink: 0;
+  filter: drop-shadow(0 6px 16px rgba(90, 200, 250, 0.22));
+}
+
+.hub-stage-figure-fallback-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: #f0f4ff;
+  letter-spacing: 0.02em;
+}
+
+.hub-stage-figure-fallback-desc {
+  margin: 0;
+  max-width: 26ch;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: rgba(190, 203, 242, 0.78);
+}
+
+.hub-stage-figure-line {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(13, 18, 48, 0.68);
+  border: 1px solid rgba(255, 122, 200, 0.24);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #edf2ff;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  box-shadow: 0 10px 26px rgba(6, 9, 26, 0.34);
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.hub-stage-figure:hover .hub-stage-figure-line {
+  border-color: rgba(90, 200, 250, 0.44);
+  background: rgba(16, 22, 58, 0.78);
+}
+
+.hub-stage-figure-line-hint {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  color: #5ac8fa;
+  background: rgba(90, 200, 250, 0.12);
+  border: 1px solid rgba(90, 200, 250, 0.26);
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   Komari Card Extended States, Demo Badge & Freshness Meta
+   -------------------------------------------------------------------------- */
+
+.hub-komari-header-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.hub-komari-demo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #ffe8f6;
+  background: linear-gradient(135deg, rgba(255, 122, 200, 0.32), rgba(90, 200, 250, 0.28));
+  border: 1px solid rgba(255, 122, 200, 0.56);
+  box-shadow: 0 0 14px rgba(255, 122, 200, 0.22);
+}
+
+.hub-komari-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 18px 16px;
+  border-radius: 14px;
+  background: rgba(10, 14, 39, 0.56);
+  border: 1px solid rgba(154, 178, 255, 0.18);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.hub-komari-state--unconfigured {
+  border-color: rgba(90, 200, 250, 0.28);
+  background:
+    radial-gradient(80% 90% at 100% 0%, rgba(90, 200, 250, 0.1), transparent 70%),
+    rgba(10, 14, 39, 0.56);
+}
+
+.hub-komari-state--error {
+  border-color: rgba(255, 122, 200, 0.38);
+  background:
+    radial-gradient(80% 90% at 100% 0%, rgba(255, 122, 200, 0.12), transparent 70%),
+    rgba(18, 13, 42, 0.62);
+}
+
+.hub-komari-state-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: #f2f5ff;
+}
+
+.hub-komari-state-desc {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  color: rgba(194, 206, 245, 0.8);
+}
+
+.hub-komari-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.hub-komari-skeleton-bar {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(90, 200, 250, 0.14) 0%,
+    rgba(255, 122, 200, 0.28) 50%,
+    rgba(90, 200, 250, 0.14) 100%
+  );
+  background-size: 200% 100%;
+  animation: hub-stage-shimmer 1.6s linear infinite;
+}
+
+.hub-komari-stale-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #ffd9ef;
+  background: rgba(255, 122, 200, 0.14);
+  border: 1px solid rgba(255, 122, 200, 0.36);
+}
+
+.hub-komari-retry {
+  appearance: none;
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #f4f7ff;
+  background: linear-gradient(135deg, rgba(255, 122, 200, 0.32), rgba(90, 200, 250, 0.32));
+  border: 1px solid rgba(90, 200, 250, 0.48);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.hub-komari-retry:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(255, 122, 200, 0.72);
+}
+
+.hub-komari-retry:disabled {
+  opacity: 0.56;
+  cursor: wait;
+}
+
+.hub-komari-carriers-empty {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  color: rgba(182, 195, 236, 0.68);
+}
+
+.hub-komari-updated {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(154, 178, 255, 0.12);
+  font-size: 0.74rem;
+  text-align: right;
+  color: rgba(176, 190, 234, 0.72);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --------------------------------------------------------------------------
+   Bug Easter Egg Detail & Source Extensions
+   -------------------------------------------------------------------------- */
+
+.hub-bug-detail {
+  margin: 6px 0 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: rgba(185, 214, 255, 0.86);
+  background: rgba(10, 14, 39, 0.62);
+  border: 1px solid rgba(90, 200, 250, 0.22);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.hub-bug-source {
+  color: rgba(90, 200, 250, 0.88);
+  font-weight: 500;
+}
+
+/* --------------------------------------------------------------------------
+   Animations
+   -------------------------------------------------------------------------- */
+
+@keyframes hub-stage-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes hub-stage-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.03);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Breakpoints (Mobile < 768px)
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 767px) {
+  .hub-stage-figure-viewport {
+    min-height: 240px;
+    max-height: 340px;
+    border-radius: 18px;
+  }
+
+  .hub-stage-figure-loading,
+  .hub-stage-figure-fallback {
+    min-height: 240px;
+    padding: 18px;
+  }
+
+  .hub-stage-figure-line {
+    padding: 9px 12px;
+    font-size: 0.82rem;
+  }
+
+  .hub-komari-stale-banner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .hub-komari-updated {
+    text-align: left;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Reduced Motion Degradation
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-stage-figure-viewport,
+  .hub-stage-figure-line,
+  .hub-komari-retry {
+    transition: none;
+  }
+
+  .hub-stage-figure-skeleton-orb,
+  .hub-stage-figure-skeleton-line,
+  .hub-komari-skeleton-bar {
+    animation: none;
+  }
+
+  .hub-komari-retry:hover:not(:disabled) {
+    transform: none;
+  }
+}

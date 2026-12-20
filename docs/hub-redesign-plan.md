@@ -24,16 +24,30 @@
 - `BugEasterEgg.tsx`：Bug 彩蛋按钮，故障抖动 + RGB 分离 + SVG 状态图/台词轮换。
 - `data.ts` / `hub.css`：占位数据与全套样式（深靛蓝 `#0a0e27` + 粉 `#ff7ac8`/蓝 `#5ac8fa` 渐变、毛玻璃卡、悬停发光倾斜、渐变流动标题、骨架 shimmer、移动端单列，类名 `hub-` 前缀不污染全局）。
 
-## 下一批待做
+## 第二批已落地（真实功能接入）
 
-1. Komari 真实数据：自部署 Komari 后，后端加只读代理接口（密钥不进前端，遵守 AGENTS.md「密钥不进沙箱」），KomariCard 改 props 注入真实三网探测数据。
-2. 网易云真实接口：复用现有平台凭据与 `useMusicPlayer`/`useLyrics`，MusicDock 接真实歌单/播放/歌词；私人歌单与 VIP 需登录 Cookie，部分歌曲版权受限。
-3. Live2D/2.5D 角色：接入 `figure/` 渲染层（MeropeWidget 现有链路）或 Cubism 模型，角色待机/眨眼/口型 + 台词字幕与音乐坞联动；素材待用户提供。
-4. 动态视频壁纸：AppLayout 壁纸层扩展 video 源（现为图片取色），与 EffectsCanvas 互斥降级（移动端静态图）。
-5. 文章/视频/动态真实数据：接博客（/blog Hugo 导出）与 B站动态接口，替换 data.ts 占位。
-6. 骨架屏与页面过渡：Hub 卡片数据加载骨架、路由过渡动画与现有 `styles/page-transitions.css` 对齐。
+前端代码由 Antigravity Gemini 4 Neon 生成、人工审查整合；后端接口见 `docs/hub-backend-api.md`（hub-redesign-backend 分支）。
+
+1. **文章/视频/动态真实数据**（`hubApi.ts`/`useHubData.ts`/`HubSections.tsx`）：动态走 `GET /api/activities`，文章走笔记 RSS `/api/phantasi/notes.xml`（默认关闭、管理员打开）失败兜底站内搜索 `/api/search`，视频从 activities 筛 B站/YouTube + 搜索 library。骨架屏/空状态/失败重试齐全，无假数据。
+2. **网易云真实播放**（`MusicDock.tsx` 重写）：复用 `useMusicPlayer` 真实歌单/播放/进度/歌词逐行高亮，歌词同步舞台字幕条；未启用/空歌单/VIP 与版权不可播均有明确状态与错误文案。注意：AppLayout 常驻 GlobalControlPanel 也是 useMusicPlayer 实例，hub 页双实例风险待部署实测后决定是否隐藏其一。
+3. **Komari 真实前端**（`KomariCard.tsx` 重写）：`GET /api/hub/komari/status`，30s 轮询（后端 15s 缓存）、页面隐藏暂停、失败退避；未配置显示「未部署/未配置」不显示模拟数字，`?demo=1` 演示模式标注演示数据；三网 carriers（telecom/unicom/mobile）延迟/丢包真实渲染，null 显示暂无数据。
+4. **2.5D 角色**（`StageFigure.tsx`）：懒加载复用 MeropeWidget 现有 figure 渲染链路（待机/眨眼/口型由现有链路提供），点击轮换台词并同步字幕条；台词优先后端 `GET /api/hub/subtitle/character`，未配置用内置默认；无立绘素材时内部空状态占位，不引入外部素材。
+5. **动态视频壁纸**（`VideoWallpaper.tsx`）：配置 `localStorage['hub-video-wallpaper']`（URL 或 JSON {url,poster}）或 `window.__HUB_VIDEO_WALLPAPER__`；移动端/saveData/reduced-motion 只显示 poster/渐变，视频开启时 EffectsCanvas 粒子降至 0.35。
+6. **Bug 彩蛋真实状态**（`bugBus.ts` + `BugEasterEgg.tsx`）：接口失败/离线/音乐错误/Komari 断连/角色 mood=bug 触发对应状态图+台词+故障抖动，手动点击保留轮换演示。
+7. **性能与无障碍**（`usePerfTier.ts`）：full/balanced/saver 自动检测（核数/内存/移动端/saveData/reduced-motion），saver 关背景特效、balanced 减半粒子，`localStorage['hub-perf-tier']` 可覆盖；移动端单列、reduced-motion 全关动画沿用第一批。
+
+## 需用户素材/部署才能生效
+
+- Altare Sandbox 关联 Discord 启动后部署，页面才能实际打开验证（含双播放器实例实测）。
+- Komari 自部署 + 后端环境变量 `KOMARI_BASE_URL`/`KOMARI_API_TOKEN`（只进后端）；部署后按实际版本校准三网 Ping 字段。
+- 网易云歌单 ID 配置（站点配置）；私人歌单/VIP 需 `NETEASE_COOKIE`/`MUSIC_U`（只进后端）。
+- 角色立绘/2.5D 素材：在站点配置上传后 StageFigure 自动显示；角色台词可配 `HUB_CHARACTER_LINES_JSON`。
+- 动态视频壁纸文件（mp4/webm ≤1080p 循环片段）+ poster 图，部署后按上文配置 URL。
+- 笔记 RSS 需管理员打开；跳转站点清单、域名、主色调确认。
+- 参考站 Yuimi Lab 浅克隆完成（cf642af），仅纯文本借鉴结构/分级思路，未运行、未复制素材或代码。
 
 ## 性能降级策略
+
 
 - 单 Canvas + 粒子数按视口/DPR 缩放；页面隐藏停帧；`prefers-reduced-motion` 全关（效果/轨迹/爆开/入场动画）。
 - HubHome 懒加载（lazy chunk），不进首页首屏静态依赖；后续跑 `pnpm test:home-budget` 校验预算。

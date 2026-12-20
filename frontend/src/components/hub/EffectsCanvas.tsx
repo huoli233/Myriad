@@ -4,6 +4,7 @@ export type HubEffect = 'code-rain' | 'pixels' | 'sakura' | 'off';
 
 export interface EffectsCanvasProps {
   effect: HubEffect;
+  particleScale?: number;
 }
 
 interface CodeColumn {
@@ -51,8 +52,12 @@ function isMobileViewport(width: number): boolean {
   return width < 768;
 }
 
-export function EffectsCanvas({ effect }: EffectsCanvasProps) {
+export function EffectsCanvas({ effect, particleScale = 1 }: EffectsCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const clampedScale = Math.min(
+    1,
+    Math.max(0.1, Number.isFinite(particleScale) ? particleScale : 1),
+  );
 
   useEffect(() => {
     if (effect === 'off') {
@@ -85,11 +90,13 @@ export function EffectsCanvas({ effect }: EffectsCanvasProps) {
       if (effect === 'code-rain') {
         const fontSize = mobile ? 15 : 14;
         const step = mobile ? 34 : 20;
-        const count = Math.max(8, Math.floor(width / step));
+        const baseCount = Math.max(8, Math.floor(width / step));
+        const count = Math.max(4, Math.round(baseCount * clampedScale));
+        const colStep = width / count;
         codeColumns = Array.from({ length: count }, (_, idx) => {
           const palette: Array<CodeColumn['hue']> = ['blue', 'pink', 'violet'];
           return {
-            x: idx * step + step * 0.35,
+            x: idx * colStep + colStep * 0.35,
             y: Math.random() * height,
             speed: (mobile ? 48 : 65) + Math.random() * 85,
             fontSize,
@@ -98,7 +105,7 @@ export function EffectsCanvas({ effect }: EffectsCanvasProps) {
           };
         });
       } else if (effect === 'pixels') {
-        const count = mobile ? 26 : 64;
+        const count = Math.max(6, Math.round((mobile ? 26 : 64) * clampedScale));
         pixelParticles = Array.from({ length: count }, () => ({
           x: Math.random() * width,
           y: Math.random() * height,
@@ -111,7 +118,7 @@ export function EffectsCanvas({ effect }: EffectsCanvasProps) {
           color: PIXEL_COLORS[Math.floor(Math.random() * PIXEL_COLORS.length)],
         }));
       } else if (effect === 'sakura') {
-        const count = mobile ? 18 : 44;
+        const count = Math.max(5, Math.round((mobile ? 18 : 44) * clampedScale));
         sakuraPetals = Array.from({ length: count }, () => ({
           x: Math.random() * width,
           y: Math.random() * height,
@@ -331,7 +338,7 @@ export function EffectsCanvas({ effect }: EffectsCanvasProps) {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       motionQuery.removeEventListener('change', handleMotionChange);
     };
-  }, [effect]);
+  }, [effect, clampedScale]);
 
   if (effect === 'off') {
     return null;

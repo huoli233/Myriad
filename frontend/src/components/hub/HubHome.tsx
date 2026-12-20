@@ -1,13 +1,11 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 import { BugEasterEgg } from './BugEasterEgg';
-import {
-  ARTICLE_PLACEHOLDERS,
-  MOMENT_PLACEHOLDERS,
-  PORTAL_SITES,
-  SITE_META,
-  SOCIAL_LINKS,
-  VIDEO_PLACEHOLDERS,
-} from './data';
+import { PORTAL_SITES, SITE_META, SOCIAL_LINKS } from './data';
+import { emitBugEvent } from './bugBus';
+import { ArticlesSection, MomentsSection, VideosSection } from './HubSections';
+import { StageFigure } from './StageFigure';
+import { usePerfTier } from './usePerfTier';
+import { useVideoWallpaperActive, VideoWallpaper } from './VideoWallpaper';
 import { EffectsCanvas, type HubEffect } from './EffectsCanvas';
 import { HubLoader } from './HubLoader';
 import { KomariCard } from './KomariCard';
@@ -252,6 +250,33 @@ export function HubHome() {
   const [loaderDone, setLoaderDone] = useState<boolean>(false);
   const [effect, setEffect] = useState<HubEffect>('sakura');
   const [subtitleIndex, setSubtitleIndex] = useState<number>(0);
+  const [liveSubtitle, setLiveSubtitle] = useState<string>('');
+  const [characterLines, setCharacterLines] = useState<string[]>([]);
+  const perfTier = usePerfTier();
+  const videoActive = useVideoWallpaperActive();
+  const particleScale =
+    perfTier === 'saver' ? 0.15 : perfTier === 'balanced' ? 0.5 : videoActive ? 0.35 : 1;
+
+  // 角色台词：后端 /api/hub/subtitle/character，未配置用内置默认台词
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/hub/subtitle/character', {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body: { lines?: Array<{ text?: string; mood?: string }> } | null) => {
+        const lines = (body?.lines ?? [])
+          .map((l) => (typeof l.text === 'string' ? l.text.trim() : ''))
+          .filter(Boolean);
+        if (lines.length > 0) setCharacterLines(lines);
+        if (body?.lines?.some((l) => l.mood === 'bug')) {
+          emitBugEvent('manual', '角色台词 mood=bug');
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const reducedMotion = usePrefersReducedMotion();
@@ -315,7 +340,11 @@ export function HubHome() {
   return (
     <div ref={rootRef} className="hub-root">
       {!loaderDone && <HubLoader onDone={handleLoaderDone} />}
-      <EffectsCanvas effect={effect} />
+      <VideoWallpaper />
+      <EffectsCanvas
+        effect={perfTier === 'saver' ? 'off' : effect}
+        particleScale={particleScale}
+      />
 
       <div className="hub-ambient-glow hub-ambient-glow--pink" aria-hidden="true" />
       <div className="hub-ambient-glow hub-ambient-glow--blue" aria-hidden="true" />
@@ -423,45 +452,17 @@ export function HubHome() {
           </div>
 
           <div className="hub-stage-right">
-            <div className="hub-character-slot hub-card">
-              <div className="hub-character-grid" aria-hidden="true" />
-              <div className="hub-shimmer hub-character-shimmer" aria-hidden="true" />
-              <div className="hub-character-corners" aria-hidden="true" />
-
-              <div className="hub-character-silhouette" aria-hidden="true">
-                <svg viewBox="0 0 120 120" width="84" height="84">
-                  <defs>
-                    <linearGradient id="hubCharGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#ff7ac8" />
-                      <stop offset="100%" stopColor="#5ac8fa" />
-                    </linearGradient>
-                  </defs>
-                  <circle cx="60" cy="40" r="20" fill="none" stroke="url(#hubCharGrad)" strokeWidth="2.4" />
-                  <path
-                    d="M26 102 C28 74 44 64 60 64 C76 64 92 74 94 102"
-                    fill="none"
-                    stroke="url(#hubCharGrad)"
-                    strokeWidth="2.4"
-                    strokeLinecap="round"
-                  />
-                  <path
-                    d="M42 25 Q60 12 78 25"
-                    fill="none"
-                    stroke="#ff7ac8"
-                    strokeWidth="2"
-                    strokeDasharray="4 4"
-                  />
-                </svg>
-              </div>
-
-              <div className="hub-character-label">Live2D / 2.5D 待接入</div>
-              <div className="hub-character-sub">CHARACTER STAGE SLOT · 预留立绘与视线追踪容器</div>
-            </div>
+            <StageFigure
+              lines={characterLines.length > 0 ? characterLines : undefined}
+              onSubtitle={setLiveSubtitle}
+            />
           </div>
 
           <div className="hub-subtitle-bar">
             <span className="hub-subtitle-tag">SUBTITLE</span>
-            <p className="hub-subtitle-text">{SITE_META.stageSubtitles[subtitleIndex]}</p>
+            <p className="hub-subtitle-text" aria-live="polite">
+              {liveSubtitle || SITE_META.stageSubtitles[subtitleIndex]}
+            </p>
             <button
               type="button"
               className="hub-subtitle-next"
@@ -565,97 +566,10 @@ export function HubHome() {
             </section>
           </div>
 
-          {/* Center Column: Articles + Videos */}
+          {/* Center Column: Articles + Videos（真实数据） */}
           <div className="hub-col hub-col--center">
-            <section
-              id="hub-articles"
-              className="hub-card hub-articles hub-reveal"
-              style={{ '--hub-stagger': 3 } as CSSProperties}
-              aria-label="文章列表"
-            >
-              <div className="hub-card-header">
-                <div>
-                  <span className="hub-eyebrow">FEATURED NOTES</span>
-                  <h2 className="hub-card-title">最新文章</h2>
-                </div>
-                <span className="hub-pill">占位内容</span>
-              </div>
-
-              <div className="hub-article-list">
-                {ARTICLE_PLACEHOLDERS.map((article) => (
-                  <article key={article.id} className="hub-article-item">
-                    <div className="hub-article-meta">
-                      <span className="hub-article-cat">{article.category}</span>
-                      <span>{article.date}</span>
-                      <span>· {article.readTime}</span>
-                    </div>
-                    <h3 className="hub-article-title">
-                      <a href={article.url}>{article.title}</a>
-                    </h3>
-                    <p className="hub-article-summary">{article.summary}</p>
-                    <div className="hub-tag-row">
-                      {article.tags.map((tag) => (
-                        <span key={tag} className="hub-tag">
-                          #{tag}
-                        </span>
-                      ))}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </section>
-
-            <section
-              id="hub-videos"
-              className="hub-card hub-videos hub-reveal"
-              style={{ '--hub-stagger': 4 } as CSSProperties}
-              aria-label="视频投稿占位"
-            >
-              <div className="hub-card-header">
-                <div>
-                  <span className="hub-eyebrow">BILIBILI FEED</span>
-                  <h2 className="hub-card-title">视频精选</h2>
-                </div>
-                <a
-                  href="https://b23.tv/eGKCG0t"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hub-link-more"
-                >
-                  前往 B站 ↗
-                </a>
-              </div>
-
-              <div className="hub-video-grid">
-                {VIDEO_PLACEHOLDERS.map((video) => (
-                  <a
-                    key={video.id}
-                    href={video.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hub-video-item"
-                  >
-                    <div className={`hub-video-cover hub-video-cover--${video.accent}`}>
-                      <div className="hub-shimmer" aria-hidden="true" />
-                      <span className="hub-video-badge">{video.badge}</span>
-                      <span className="hub-video-play" aria-hidden="true">
-                        ▶
-                      </span>
-                      <span className="hub-video-duration">{video.duration}</span>
-                    </div>
-                    <div className="hub-video-body">
-                      <h3 className="hub-video-title">{video.title}</h3>
-                      <div className="hub-video-meta">
-                        <span>{video.platform}</span>
-                        <span>
-                          {video.views} · {video.publishedAt}
-                        </span>
-                      </div>
-                    </div>
-                  </a>
-                ))}
-              </div>
-            </section>
+            <ArticlesSection stagger={3} />
+            <VideosSection stagger={4} />
           </div>
 
           {/* Right Column: KomariCard + Moments */}
@@ -664,33 +578,7 @@ export function HubHome() {
               <KomariCard />
             </div>
 
-            <section
-              id="hub-moments"
-              className="hub-card hub-moments hub-reveal"
-              style={{ '--hub-stagger': 6 } as CSSProperties}
-              aria-label="最新动态"
-            >
-              <div className="hub-card-header">
-                <div>
-                  <span className="hub-eyebrow">PULSE LOG</span>
-                  <h2 className="hub-card-title">碎碎念动态</h2>
-                </div>
-                <span className="hub-pill">LIVE LOG</span>
-              </div>
-
-              <div className="hub-moment-list">
-                {MOMENT_PLACEHOLDERS.map((moment) => (
-                  <article key={moment.id} className="hub-moment-item">
-                    <div className="hub-moment-head">
-                      <span className="hub-moment-mood">{moment.mood}</span>
-                      <span className="hub-moment-time">{moment.timestamp}</span>
-                    </div>
-                    <p className="hub-moment-content">{moment.content}</p>
-                    <span className="hub-moment-tag">{moment.tag}</span>
-                  </article>
-                ))}
-              </div>
-            </section>
+            <MomentsSection stagger={6} />
           </div>
         </main>
 
@@ -717,7 +605,7 @@ export function HubHome() {
         </footer>
       </div>
 
-      <MusicDock />
+      <MusicDock onLyricChange={setLiveSubtitle} />
     </div>
   );
 }
