@@ -95,6 +95,8 @@ const HomeStickerDialog = lazy(() =>
 const WidgetLibraryIsland = lazy(
   () => import('../components/WidgetLibraryIsland'),
 )
+// Hub 聚合站首页（hub-redesign 魔改）：默认渲染，?classic=1 回到原小组件宫格。
+const HubHome = lazy(() => import('../components/hub/HubHome'))
 
 function readHomeEditTourDockPose() {
   const snapshot = getTourSnapshot()
@@ -102,6 +104,20 @@ function readHomeEditTourDockPose() {
 }
 
 export default function Home() {
+  const classic =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('classic')
+  if (!classic) {
+    return (
+      <Suspense fallback={null}>
+        <HubHome />
+      </Suspense>
+    )
+  }
+  return <ClassicHome />
+}
+
+function ClassicHome() {
   const { isAdmin } = useAuth()
   const { t, format } = useI18n()
   const isPageReady = usePageReady()
