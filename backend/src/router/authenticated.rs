@@ -881,6 +881,17 @@ pub(super) fn build_authenticated_router(
                 middleware::auth::auth_middleware,
             )),
         )
+        // Hub 聚合层（魔改新增）— 访客可读，与音乐代理同级
+        .route("/api/hub/status", get(api::hub::hub_status))
+        .route("/api/hub/komari/status", get(api::hub::komari_status))
+        .route(
+            "/api/hub/subtitle/lyrics/{id}",
+            get(api::hub::subtitle_lyrics),
+        )
+        .route(
+            "/api/hub/subtitle/character",
+            get(api::hub::subtitle_character),
+        )
         // Music proxy routes
         .route(
             "/api/proxy/music/netease/playlist/{id}",
