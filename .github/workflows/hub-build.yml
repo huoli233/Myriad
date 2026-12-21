@@ -1,0 +1,31 @@
+name: hub-build
+on:
+  workflow_dispatch:
+  push:
+    branches: [hub-redesign]
+    paths: ['.github/workflows/hub-build.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.99'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: corepack enable
+      - name: Assemble native bundle
+        env:
+          FIGURE: public
+        run: bash scripts/extra/assemble.sh --tar --version hub-${{ github.sha }}
+      - name: Publish bundle as release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create hub-bundle-${{ github.sha }} myriad-native-hub-${{ github.sha }}.tar.gz --title "Hub bundle ${{ github.sha }}" --notes "Native deploy bundle for hub-redesign" || gh release upload hub-bundle-${{ github.sha }} myriad-native-hub-${{ github.sha }}.tar.gz --clobber
