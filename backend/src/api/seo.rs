@@ -257,12 +257,76 @@ pub(crate) fn query_has_spa_bypass(query: Option<&str>) -> bool {
     query.unwrap_or("").split('&').any(|pair| pair == "_spa=1")
 }
 
-/// When the request already has `?_spa=1`, serve the SPA index instead of a
-/// crawler shell. Proxy usually sends that query to frontend; this covers
-/// native / direct backend hits so the WeChat bounce cannot stick on SEO HTML.
+/// Keep in sync with proxy `is_seo_crawler_ua`.
+fn is_seo_crawler_ua(ua: &str) -> bool {
+    let ua = ua.to_ascii_lowercase();
+    const MARKERS: &[&str] = &[
+        "googlebot",
+        "bingbot",
+        "slurp",
+        "duckduckbot",
+        "baiduspider",
+        "yandexbot",
+        "facebookexternalhit",
+        "facebot",
+        "twitterbot",
+        "linkedinbot",
+        "embedly",
+        "quora link preview",
+        "pinterest",
+        "applebot",
+        "semrushbot",
+        "ahrefsbot",
+        "mj12bot",
+        "dotbot",
+        "petalbot",
+        "bytespider",
+        "discordbot",
+        "telegrambot",
+        "whatsapp",
+        "slackbot",
+        "redditbot",
+        "skypeuripreview",
+        "rogerbot",
+        "screaming frog",
+        "ia_archiver",
+        "archive.org_bot",
+        "chatgpt-user",
+        "gptbot",
+        "claudebot",
+        "anthropic-ai",
+        "storebot-google",
+        "google-inspectiontool",
+        "google-site-verification",
+        "preview",
+        "qq-url-preview",
+        "dingtalkbot",
+    ];
+    MARKERS.iter().any(|m| ua.contains(m))
+        || ua.contains("bot/")
+        || ua.contains("spider")
+        || ua.contains("crawler")
+}
+
+/// Serve the SPA index instead of a crawler shell when `?_spa=1` is present
+/// or the UA is an ordinary browser. With the Docker proxy, browsers never
+/// reach the backend for these paths; in native/direct deployments there is
+/// no proxy UA split, so without this every human visitor would land on the
+/// SEO shell. Crawlers and in-app share UAs still get the shell (the latter
+/// carries the `?_spa=1` bounce script).
 pub async fn spa_document_bypass(req: Request, next: Next) -> Response {
-    if !is_seo_document_shell_path(req.uri().path()) || !query_has_spa_bypass(req.uri().query()) {
+    if !is_seo_document_shell_path(req.uri().path()) {
         return next.run(req).await;
+    }
+    if !query_has_spa_bypass(req.uri().query()) {
+        let ua = req
+            .headers()
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if ua.is_empty() || is_seo_crawler_ua(ua) || is_inapp_share_ua(ua) {
+            return next.run(req).await;
+        }
     }
     let dist = crate::GLOBAL_CONFIG.read().await.frontend_dist_path.clone();
     let index = std::path::Path::new(&dist).join("index.html");
